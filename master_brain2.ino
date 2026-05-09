@@ -31,11 +31,11 @@ int maxSpeed = 90;        // Absolute limit for PID spikes
 // --- STRATEGY VARIABLES ---
 unsigned long lastDecisionTime = 0;
 int currentBiasError = -3000; // Always default to Left
-int activeOverride = 0;       // NEW: Locks in the turn decision
+int activeOverride = 0;       // Locks in the turn decision
 
 // --- THE LOOP BREAKER (Counter + Timer) ---
 int consecutiveLefts = 0;
-int maxConsecutiveLefts = 4;  // Break out after 4 lefts
+int maxConsecutiveLefts = 4;
 
 unsigned long loopStartTime = 0;
 unsigned long maxLoopDuration = 5000; 
@@ -48,7 +48,7 @@ void setup() {
   Serial.begin(115200);
   
   strip.begin();
-  setLEDs(255, 100, 0); // Orange - Calibrating
+  setLEDs(255, 100, 0);
   
   pinMode(TRIG, OUTPUT); pinMode(ECHO, INPUT);
   pinMode(PWMA, OUTPUT); pinMode(AIN1, OUTPUT); pinMode(AIN2, OUTPUT);
@@ -64,9 +64,8 @@ void loop() {
   // 1. OBSTACLE DETECTION (8 cm)
   long distance = getDistance();
   if (distance > 0 && distance < 8) {
-    setLEDs(255, 0, 0); // Red
-    
-    // Slam the brakes
+    setLEDs(255, 0, 0); 
+ 
     driveMotors(0, 0); 
     delay(50);
     
@@ -74,15 +73,14 @@ void loop() {
     delay(200); 
     
     driveMotors(70, -70); 
-    delay(400); // Blind spin to clear the line
+    delay(400);
     
     unsigned long spinTimer = millis();
     while (millis() - spinTimer < 2000) { 
       trs.readLine(sensorValues);
       if (sensorValues[2] > 400) break; 
     }
-    
-    // Reset the tracking logic because we hit a dead end!
+
     consecutiveLefts = 0; 
     return; 
   } 
@@ -97,16 +95,13 @@ void loop() {
   bool leftSeesLine = sensorValues[0] > 600;
   bool rightSeesLine = sensorValues[4] > 600;
 
-  // CHANGED: Now uses || (OR) so it triggers on ANY branch or corner!
   if (leftSeesLine || rightSeesLine) {
 
     unsigned long currentTime = millis();
-    
-    // 500ms Debounce to prevent double-counting thick tape
+
     if (currentTime - lastDecisionTime > 500) {
       lastDecisionTime = currentTime;
       
-      // Roll the dice! (0 to 99)
       int diceRoll = random(0, 100);
       bool isCurious = false;
 
@@ -117,8 +112,8 @@ void loop() {
         // CURIOSITY MODE
         isCurious = true;
         int randomDirection = random(0, 2); 
-        if (randomDirection == 0) currentBiasError = -3000; // Want Left
-        else currentBiasError = 3000;  // Want Right
+        if (randomDirection == 0) currentBiasError = -3000; 
+        else currentBiasError = 3000;  
         consecutiveLefts = 0;   
       } else {
         // DISCIPLINED MODE
@@ -128,62 +123,54 @@ void loop() {
         if (consecutiveLefts >= maxConsecutiveLefts) {
           unsigned long loopDuration = currentTime - loopStartTime;
           if (loopDuration < maxLoopDuration) {
-            currentBiasError = 3000; // Want Right! (Escape)
+            currentBiasError = 3000; 
             consecutiveLefts = 0;    
           } else {
-            currentBiasError = -3000; // Want Left (Normal)
+            currentBiasError = -3000; 
             consecutiveLefts = 1;     
             loopStartTime = currentTime;
           }
         } else {
-          currentBiasError = -3000; // Want Left (Normal)
+          currentBiasError = -3000; 
         }
       }
 
       // ----------------------------------------
       // STEP B: The Reality Check!
       // ----------------------------------------
-      // We know what we WANT to do, but does that path actually exist?
       if (currentBiasError == -3000 && leftSeesLine) {
-        activeOverride = -3000; // Path exists, force Left!
+        activeOverride = -3000; 
         if (isCurious) setLEDs(255, 255, 255); else setLEDs(0, 0, 255);
       } 
       else if (currentBiasError == 3000 && rightSeesLine) {
-        activeOverride = 3000;  // Path exists, force Right!
+        activeOverride = 3000; 
         if (isCurious) setLEDs(255, 255, 255); else setLEDs(255, 255, 0);
       } 
       else {
-        // We want a path that doesn't exist! (e.g., Want left, but only right branch exists)
-        // Cancel the override and let the PID naturally follow the line straight.
         activeOverride = 0; 
-        setLEDs(0, 255, 0); // Green
+        setLEDs(0, 255, 0); 
       }
     }
 
-    // Apply the locked override while crossing the tape
     if (activeOverride != 0) {
       error = activeOverride;
     }
     
   } else {
-    // We are back on a normal single line. Clear overrides.
-    setLEDs(0, 255, 0); // Green
+    setLEDs(0, 255, 0);
     activeOverride = 0; 
   }
 
-  // 5. The PID Equation
+  // The PID Equation
   int motorSpeedChange = (Kp * error) + (Kd * (error - lastError));
   lastError = error;
 
-  // 6. Apply the change to the base speed
   int leftMotorSpeed = baseSpeed + motorSpeedChange;
   int rightMotorSpeed = baseSpeed - motorSpeedChange;
 
-  // 7. CONSTRAIN WITH REVERSE CAPABILITY
   leftMotorSpeed = constrain(leftMotorSpeed, -maxSpeed, maxSpeed);
   rightMotorSpeed = constrain(rightMotorSpeed, -maxSpeed, maxSpeed);
 
-  // 8. Drive the Motors!
   driveMotors(leftMotorSpeed, rightMotorSpeed);
 }
 
